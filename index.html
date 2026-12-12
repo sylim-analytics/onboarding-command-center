@@ -78,7 +78,18 @@
   .hire-meta{display:flex;gap:28px;background:var(--lblue);border:1px solid var(--border);border-radius:8px;padding:14px 20px;margin-bottom:16px;flex-wrap:wrap;}
   .hire-meta div span.k{display:block;font-size:10.5px;font-weight:700;color:var(--navy);text-transform:uppercase;letter-spacing:.3px;}
   .hire-meta div span.v{font-size:14px;}
-  .checklist-layout{display:grid;grid-template-columns:1fr 320px;gap:20px;align-items:start;}
+  .checklist-layout{display:grid;grid-template-columns:1fr 340px;gap:20px;align-items:start;}
+  /* New Hire Form stays fixed on the right with its own scroll (supervisor feedback) */
+  .checklist-col.nhf-panel{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:auto;transition:box-shadow .2s;}
+  .checklist-col.nhf-panel.flash{box-shadow:0 0 0 3px var(--teal);}
+  .nhf-hint{font-size:11.5px;color:#667;margin-left:4px;}
+  @media (max-width:900px){
+    .checklist-layout{grid-template-columns:1fr;}
+    .checklist-col.nhf-panel{position:static;max-height:none;}
+  }
+  /* Save confirmation (supervisor feedback) */
+  .toast{position:fixed;bottom:24px;left:50%;transform:translate(-50%,16px);background:var(--greentxt);color:#fff;padding:10px 18px;border-radius:6px;font-size:13.5px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.2);opacity:0;transition:opacity .2s,transform .2s;z-index:60;pointer-events:none;}
+  .toast.show{opacity:1;transform:translate(-50%,0);}
   .checklist-col{background:#fff;border:1px solid var(--border);border-radius:8px;padding:16px 18px;}
   .checklist-col h3{margin:0 0 8px;color:var(--navy);font-size:15px;}
   .progress-sub{font-size:12px;color:#777;margin-bottom:14px;}
@@ -270,6 +281,8 @@
   </div>
 </div>
 
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
 <script>
 // ============ MOCK DATA ============
 const SUPERVISORS = ["Jordan Vance","Priya Anand","Derek Holt","Nadia Brooks","Owen Castillo","Lena Whitfield"];
@@ -287,8 +300,9 @@ const MASTER_TASKS = [
   {phase:"Pre-Onboarding", owner:"Supervisor", name:"Assign cubicle / workspace", link:"#space-planning", rules:{Employee:"yes",Intern:"yes","Internal Transfer":"yes",Contractor:"yes"}},
   {phase:"Pre-Onboarding", owner:"Supervisor", name:"Assign a buddy", link:"#buddy-guidelines", rules:{Employee:"yes",Intern:"yes","Internal Transfer":"yes",Contractor:"yes"}},
   {phase:"Pre-Onboarding", owner:"Supervisor", name:"Talk to new hire — gather needs", link:"#needs-checklist", rules:{Employee:"yes",Intern:"yes","Internal Transfer":"yes",Contractor:"yes"}},
-  {phase:"Pre-Onboarding", owner:"Supervisor", name:"Fill out New Hire Form", link:"#newhireform", rules:{Employee:"yes",Intern:"yes","Internal Transfer":"yes",Contractor:"yes"}},
-  {phase:"Pre-Onboarding", owner:"Supervisor", name:"Customize onboarding packet", link:"#onboarding-packet", rules:{Employee:"yes",Intern:"yes","Internal Transfer":"yes",Contractor:"yes"}},
+  {phase:"Pre-Onboarding", owner:"Supervisor", name:"Fill out New Hire Form ▶", pointer:true, link:"#newhireform", rules:{Employee:"yes",Intern:"yes","Internal Transfer":"yes",Contractor:"yes"}},
+  {phase:"Pre-Onboarding", owner:"Supervisor", name:"Download the packet first, then customize it", link:"#onboarding-packet", rules:{Employee:"yes",Intern:"yes","Internal Transfer":"yes",Contractor:"yes"}},
+  {phase:"Pre-Onboarding", owner:"Supervisor", name:"Save the customized packet as a PDF and send it to the new hire", link:"#onboarding-packet", rules:{Employee:"yes",Intern:"yes","Internal Transfer":"yes",Contractor:"yes"}},
   {phase:"Pre-Onboarding", owner:"Supervisor", name:"Submit Move Request", link:"#move-request", rules:{Employee:"no",Intern:"no","Internal Transfer":"yes",Contractor:"no"}},
   {phase:"Pre-Onboarding", owner:"Admin", name:"Review submitted New Hire Form", link:"#review-form", rules:{Employee:"yes",Intern:"yes","Internal Transfer":"yes",Contractor:"yes"}},
   {phase:"Pre-Onboarding", owner:"Admin", name:"Submit general hardware request", link:"#it-request", rules:{Employee:"yes",Intern:"yes","Internal Transfer":"yes",Contractor:"yes"}},
@@ -321,16 +335,36 @@ function buildTasksFor(type){
   }));
 }
 
+// New Hire Form fields (mirrors the production form; all values below are fictional)
+const NHF_FIELDS = [
+  {k:"employeeType", label:"Employee Type", type:"select", opts:["Exempt","Non-Exempt","Hourly"], req:true},
+  {k:"officeOrRemote", label:"Office or Remote?", type:"select", opts:["Office","Hybrid","Remote"], req:true},
+  {k:"officeLocation", label:"Office location (e.g. RV-01-2-14)", type:"text"},
+  {k:"officeCondition", label:"Office location condition", type:"select", opts:["Vacant — ready to use","Vacant — needs a quick cleaning","Occupied — move needed"]},
+  {k:"buddyAssigned", label:"Buddy Assigned?", type:"select", opts:["Yes","No"], req:true},
+  {k:"buddyName", label:"Buddy Name", type:"text"},
+  {k:"labAccess", label:"Lab Access Required?", type:"select", opts:["Yes","No"], req:true},
+  {k:"otherTraining", label:"Other training (optional)", type:"text"},
+  {k:"computer", label:"Type of Computer", type:"select", opts:["Standard Laptop","CAD Laptop","Desktop"], req:true},
+  {k:"additionalItems", label:"Additional items needed?", type:"text"},
+  {k:"software", label:"Special software needed?", type:"text"},
+];
+function daysAgoAt(n,h,m){ const d=daysFromToday(-n); d.setHours(h,m,0,0); return d; }
+
 let HIRES = [
-  {id:1, name:"Casey Nolen", empId:"743432", type:"Employee", supervisor:"Jordan Vance", location:"RV-01",
+  {id:1, name:"Casey Nolen", empId:"743432", type:"Employee", supervisor:"Jordan Vance", location:"RV-01", mailStop:"RV-01-02-02",
     start:daysFromToday(13), dept:"31020", ie:"Internal", logged:daysFromToday(-3),
-    nhf:{submitted:true, employeeType:"Full-Time", officeOrRemote:"Office", buddyAssigned:"Priya Anand", labAccessRequired:"Yes", otherTraining:"Forklift certification"}},
-  {id:2, name:"Devon Ruiz", empId:"758210", type:"Intern", supervisor:"Nadia Brooks", location:"WB-02",
+    nhf:{submitted:true, submittedAt:daysAgoAt(2,16,3), submittedBy:"Jordan Vance", employeeType:"Exempt", officeOrRemote:"Office",
+      officeLocation:"RV-01-2-14", officeCondition:"Vacant — needs a quick cleaning", buddyAssigned:"Yes", buddyName:"Priya Anand",
+      labAccess:"Yes", otherTraining:"Forklift certification", computer:"CAD Laptop", additionalItems:"Second monitor", software:""}},
+  {id:2, name:"Devon Ruiz", empId:"758210", type:"Intern", supervisor:"Nadia Brooks", location:"WB-02", mailStop:"WB-02-01-05",
     start:daysFromToday(20), dept:"31010", ie:"External", logged:daysFromToday(-1),
     nhf:{submitted:false}},
-  {id:3, name:"Harper Simms", empId:"761905", type:"Internal Transfer", supervisor:"Jordan Vance", location:"RV-01",
+  {id:3, name:"Harper Simms", empId:"761905", type:"Internal Transfer", supervisor:"Jordan Vance", location:"RV-01", mailStop:"RV-01-03-11",
     start:daysFromToday(25), dept:"31020", ie:"Internal", logged:daysFromToday(0),
-    nhf:{submitted:true, employeeType:"Full-Time", officeOrRemote:"Hybrid", buddyAssigned:"Owen Castillo", labAccessRequired:"No", otherTraining:""}},
+    nhf:{submitted:true, submittedAt:daysAgoAt(0,9,41), submittedBy:"Jordan Vance", employeeType:"Exempt", officeOrRemote:"Hybrid",
+      officeLocation:"RV-01-3-08", officeCondition:"Vacant — ready to use", buddyAssigned:"Yes", buddyName:"Owen Castillo",
+      labAccess:"No", otherTraining:"", computer:"Standard Laptop", additionalItems:"", software:""}},
 ];
 let nextHireId = 4;
 let nextIntakeLogDate = 0;
@@ -483,6 +517,7 @@ function saveNewHire(){
   HIRES.push(newHire);
   closeAddHireModal();
   renderIntake(); renderDashboard();
+  toast(`✓ ${name} saved. Checklist created.`);
 }
 
 function openHireChecklist(id){
@@ -496,9 +531,11 @@ function renderChecklist(id){
   document.getElementById("hireMetaBox").innerHTML = `
     <div class="hire-meta">
       <div><span class="k">Name</span><span class="v">${h.name}</span></div>
+      <div><span class="k">Employee ID</span><span class="v">${h.empId}</span></div>
       <div><span class="k">Type</span><span class="v">${h.type}</span></div>
       <div><span class="k">Assigned To</span><span class="v">${h.supervisor}</span></div>
       <div><span class="k">Location</span><span class="v">${h.location}</span></div>
+      <div><span class="k">Mail Stop</span><span class="v">${h.mailStop||"—"}</span></div>
       <div><span class="k">Start Date</span><span class="v">${fmt(h.start)}</span></div>
       <div><span class="k">Dept #</span><span class="v">${h.dept}</span></div>
       <div><span class="k">Status</span><span class="v"><span class="pill ${st.cls}">${st.text}</span></span></div>
@@ -515,7 +552,9 @@ function renderChecklist(id){
     rows.forEach(t=>{
       html += `<div class="task-row ${t.optional?'task-optional':''}">
         <input type="checkbox" ${t.done?'checked':''} onchange="toggleTask(${h.id},'${t.id}',this.checked)">
-        <span><a href="${t.link}">${t.name}</a>${t.optional?' <span class="badge-optional">optional</span>':''}</span>
+        <span>${t.pointer
+          ? `<a href="javascript:void(0)" onclick="flashNhf()">${t.name}</a><span class="nhf-hint">(right side of this page)</span>`
+          : `<a href="${t.link}">${t.name}</a>`}${t.optional?' <span class="badge-optional">optional</span>':''}</span>
         <input type="text" placeholder="n/a" value="${t.ticket}" onchange="setTicket(${h.id},'${t.id}',this.value)">
         <input type="text" placeholder="e.g. date, note..." value="${t.memo||''}" onchange="setMemo(${h.id},'${t.id}',this.value)">
       </div>`;
@@ -529,50 +568,65 @@ function renderChecklist(id){
   let panel = `<h3>New Hire Form</h3>`;
   const footer = `<div class="nhf-actions"><button class="btn-edit" ${editing?"disabled":""} onclick="editNhf(${h.id})">Edit</button><button class="btn-save" ${editing?"":"disabled"} onclick="submitNhf(${h.id})">Submit</button></div>`;
   if(editing){
-    const sel = (id, label, opts, cur) => `<div class="nhf-field"><label class="req">${label}</label><select id="${id}"><option value="">Select...</option>${opts.map(o=>`<option ${o===cur?'selected':''}>${o}</option>`).join("")}</select></div>`;
-    panel += `<div class="status">${nhf.submitted ? "Editing submitted form" : "Not submitted yet"}</div>`
-      + sel("nhf_type","Employee Type",["Full-Time","Part-Time","Seasonal"],nhf.employeeType)
-      + sel("nhf_office","Office or Remote?",["Office","Hybrid","Remote"],nhf.officeOrRemote)
-      + `<div class="nhf-field"><label class="req">Buddy Assigned?</label><input type="text" id="nhf_buddy" placeholder="Type a name" value="${(nhf.buddyAssigned||"").replace(/"/g,"&quot;")}"></div>`
-      + sel("nhf_lab","Lab Access Required?",["Yes","No"],nhf.labAccessRequired)
-      + `<div class="nhf-field"><label>Other Training (optional)</label><input type="text" id="nhf_training" placeholder="e.g. forklift, safety..." value="${(nhf.otherTraining||"").replace(/"/g,"&quot;")}"></div>`
+    panel += `<div class="status">${nhf.submitted ? "Editing submitted form. Click Submit to save." : "Not submitted yet. Fill this out, then click Submit."}</div>`
+      + NHF_FIELDS.map(f=>{
+          const cur = nhf[f.k]||"";
+          const input = f.type==="select"
+            ? `<select id="nhf_${f.k}"><option value="">Select...</option>${f.opts.map(o=>`<option ${o===cur?'selected':''}>${nEsc(o)}</option>`).join("")}</select>`
+            : `<input type="text" id="nhf_${f.k}" value="${nEsc(cur)}">`;
+          return `<div class="nhf-field"><label class="${f.req?'req':''}">${f.label}</label>${input}</div>`;
+        }).join("")
       + `<div class="nhf-error" id="nhfError"></div>`
       + footer;
   } else {
-    panel += `<div class="status submitted">✓ Submitted</div>
-      <div class="nhf-field"><label>Employee Type</label><div class="val">${nhf.employeeType||"—"}</div></div>
-      <div class="nhf-field"><label>Office or Remote?</label><div class="val">${nhf.officeOrRemote||"—"}</div></div>
-      <div class="nhf-field"><label>Buddy Assigned?</label><div class="val">${nhf.buddyAssigned||"—"}</div></div>
-      <div class="nhf-field"><label>Lab Access Required?</label><div class="val">${nhf.labAccessRequired||"—"}</div></div>
-      <div class="nhf-field"><label>Other Training</label><div class="val">${nhf.otherTraining||"None"}</div></div>
-      ${footer}`;
+    panel += `<div class="status submitted">✓ Submitted ${fmtDT(nhf.submittedAt)}${nhf.submittedBy?" by "+nEsc(nhf.submittedBy):""}</div>`
+      + NHF_FIELDS.map(f=>`<div class="nhf-field"><label>${f.label}</label><div class="val">${nEsc(nhf[f.k])||"—"}</div></div>`).join("")
+      + footer;
   }
   document.getElementById("nhfPanelBox").innerHTML = panel;
+}
+function fmtDT(d){
+  if(!d) return "";
+  return fmt(d) + " " + d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
 }
 function editNhf(id){ const h=HIRES.find(x=>x.id===id); h.nhf.editing=true; renderChecklist(id); }
 function submitNhf(id){
   const h = HIRES.find(x=>x.id===id);
-  const v = k => document.getElementById(k).value.trim();
-  const data = {employeeType:v("nhf_type"), officeOrRemote:v("nhf_office"), buddyAssigned:v("nhf_buddy"), labAccessRequired:v("nhf_lab"), otherTraining:v("nhf_training")};
-  const missing = [];
-  if(!data.employeeType) missing.push("Employee Type");
-  if(!data.officeOrRemote) missing.push("Office or Remote?");
-  if(!data.buddyAssigned) missing.push("Buddy Assigned?");
-  if(!data.labAccessRequired) missing.push("Lab Access Required?");
+  const data = {};
+  NHF_FIELDS.forEach(f=>{ data[f.k] = document.getElementById("nhf_"+f.k).value.trim(); });
+  const missing = NHF_FIELDS.filter(f=>f.req && !data[f.k]).map(f=>f.label);
   if(missing.length){
     const err = document.getElementById("nhfError");
     err.textContent = "Please fill in: " + missing.join(", ") + ".";
     err.style.display = "block";
     return;
   }
-  h.nhf = Object.assign({submitted:true, editing:false}, data);
+  h.nhf = Object.assign({submitted:true, editing:false, submittedAt:new Date(),
+    submittedBy: currentRole==="ADMIN" ? "Admin" : currentRole}, data);
   renderChecklist(id);
   renderDashboard();
+  toast("✓ New Hire Form saved");
+}
+// Clicking "Fill out New Hire Form ▶" points the supervisor to the form on the right
+function flashNhf(){
+  const p = document.getElementById("nhfPanelBox");
+  p.scrollIntoView({behavior:"smooth", block:"nearest"});
+  p.classList.add("flash");
+  setTimeout(()=>p.classList.remove("flash"), 1500);
+}
+// Save confirmation shown after every change
+let toastTimer;
+function toast(msg){
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>el.classList.remove("show"), 1800);
 }
 function findTask(hid, tid){ const h=HIRES.find(x=>x.id===hid); const t=h.tasks.find(x=>x.id===tid); return {h,t}; }
-function toggleTask(hid,tid,val){ const {h,t}=findTask(hid,tid); t.done=val; renderChecklist(h.id); renderDashboard(); }
-function setTicket(hid,tid,val){ const {t}=findTask(hid,tid); t.ticket=val; }
-function setMemo(hid,tid,val){ const {t}=findTask(hid,tid); t.memo=val; }
+function toggleTask(hid,tid,val){ const {h,t}=findTask(hid,tid); t.done=val; renderChecklist(h.id); renderDashboard(); toast("✓ Saved"); }
+function setTicket(hid,tid,val){ const {t}=findTask(hid,tid); t.ticket=val; toast("✓ Saved"); }
+function setMemo(hid,tid,val){ const {t}=findTask(hid,tid); t.memo=val; toast("✓ Saved"); }
 
 // ---- Task Matrix ----
 function cycleRule(taskIdx, type){
